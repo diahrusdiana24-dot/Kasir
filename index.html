@@ -1,0 +1,1033 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kasir Snack Pro — Sistem Kasir Bal &amp; Eceran</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff !important; }
+      #receipt-box { box-shadow: none !important; border: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col">
+  <!-- ================= KONFIGURASI SUPABASE ================= -->
+  <script>
+    const SUPABASE_CONFIG = {
+      URL: 'https://zmuaodbtrqwjhltcbexj.supabase.co',
+      ANON_KEY: 'sb_publishable_Gnrsi9JBIFYEgxNqGO3mNw_ClVCb8N9'
+    };
+  </script>
+
+  <!-- Top Bar -->
+  <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-sm no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-amber-500 text-slate-950 font-extrabold text-sm flex items-center justify-center shrink-0">
+          KS
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-base font-extrabold tracking-tight truncate">Kasir Snack Pro</h1>
+          <p class="text-[11px] text-slate-300 hidden sm:block truncate">Bal +15% naik &bull; Eceran sesuai penjual &bull; 1 ons s/d 1 kg</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <button id="tab-kasir" type="button" data-view="kasir"
+          class="nav-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 transition">
+          Kasir
+        </button>
+        <button id="tab-bal" type="button" data-view="bal"
+          class="nav-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-200 hover:bg-slate-800 transition">
+          Bal (+15%) &amp; Eceran
+        </button>
+        <button id="tab-laporan" type="button" data-view="laporan"
+          class="nav-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-200 hover:bg-slate-800 transition">
+          Riwayat &amp; Struk
+        </button>
+        <button id="tab-db" type="button" data-view="db"
+          class="nav-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-200 hover:bg-slate-800 transition">
+          Supabase
+        </button>
+      </div>
+
+      <span id="db-badge"
+        class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-400/20 text-amber-200 border border-amber-400/40 shrink-0">
+        <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+        Mode Demo
+      </span>
+    </div>
+  </header>
+
+  <!-- Toast -->
+  <div id="toast-box" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-xs pointer-events-none no-print"></div>
+
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 flex-1 space-y-5">
+    <!-- KPI Ringkasan -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 no-print" aria-label="Ringkasan">
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+        <p class="text-xs text-slate-500">Omzet Hari Ini</p>
+        <p id="kpi-omzet" class="text-lg font-extrabold text-slate-900 mt-0.5">Rp 0</p>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+        <p class="text-xs text-slate-500">Total Transaksi</p>
+        <p id="kpi-tx" class="text-lg font-extrabold text-slate-900 mt-0.5">0 struk</p>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+        <p class="text-xs text-slate-500">Jenis Snack</p>
+        <p id="kpi-items" class="text-lg font-extrabold text-slate-900 mt-0.5">0 jenis</p>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm">
+        <p class="text-xs text-slate-500">Total Stok (Ecer + Bal)</p>
+        <p id="kpi-kg" class="text-lg font-extrabold text-amber-700 mt-0.5">0 kg</p>
+      </div>
+    </section>
+
+    <!-- VIEW 1: KASIR -->
+    <section id="view-kasir" class="view-section grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div class="lg:col-span-7 xl:col-span-8 space-y-3 no-print">
+        <div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-col sm:flex-row gap-2.5 shadow-sm">
+          <input id="pos-search" type="text" placeholder="Cari snack atau kode SKU..."
+            class="flex-1 px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          <span class="text-xs text-slate-500 self-center">Urutan berat: 1 ons &rarr; 1 kg</span>
+        </div>
+        <div id="pos-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+      </div>
+
+      <!-- Keranjang -->
+      <aside class="lg:col-span-5 xl:col-span-4 bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-sm no-print">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+          <h2 class="text-sm font-extrabold text-slate-900">Keranjang Kasir</h2>
+          <button id="btn-clear-cart" type="button" class="text-xs font-semibold text-rose-600 hover:underline">Reset</button>
+        </div>
+        <div id="cart-list" class="space-y-2 max-h-64 overflow-y-auto">
+          <p class="text-center py-6 text-xs text-slate-400">Klik ukuran jual (1 ons s/d 1 kg) pada snack.</p>
+        </div>
+
+        <div class="border-t border-slate-200 pt-3 space-y-2.5 text-sm">
+          <div class="flex justify-between text-xs text-slate-600">
+            <span>Subtotal</span>
+            <span id="cart-subtotal" class="font-semibold text-slate-900">Rp 0</span>
+          </div>
+          <div class="flex items-center justify-between gap-2 text-xs text-slate-600">
+            <label for="cart-discount">Diskon (Rp)</label>
+            <input id="cart-discount" type="number" min="0" step="500" value="0"
+              class="w-28 px-2.5 py-1 text-right text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+          <div class="flex justify-between items-baseline pt-1 border-t border-slate-100">
+            <span class="font-extrabold text-slate-900">Total Bayar</span>
+            <span id="cart-total" class="text-base font-extrabold text-amber-700">Rp 0</span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-1.5">
+            <button type="button" data-pay="Tunai" class="pay-btn py-1.5 rounded-lg text-xs font-bold bg-amber-600 text-white">Tunai</button>
+            <button type="button" data-pay="QRIS" class="pay-btn py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">QRIS</button>
+            <button type="button" data-pay="Transfer" class="pay-btn py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">Transfer</button>
+          </div>
+
+          <div id="cash-area" class="space-y-2">
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <label for="cart-cash" class="font-medium text-slate-600">Uang Bayar</label>
+              <input id="cart-cash" type="number" min="0" step="1000" value="0"
+                class="w-32 px-2.5 py-1.5 text-right text-sm font-semibold rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" data-cash="pas" class="quick-cash px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700">Uang Pas</button>
+              <button type="button" data-cash="20000" class="quick-cash px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700">20rb</button>
+              <button type="button" data-cash="50000" class="quick-cash px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700">50rb</button>
+              <button type="button" data-cash="100000" class="quick-cash px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700">100rb</button>
+            </div>
+            <div class="flex justify-between text-xs font-bold">
+              <span class="text-slate-600">Kembalian</span>
+              <span id="cart-change" class="text-emerald-700 text-sm">Rp 0</span>
+            </div>
+          </div>
+
+          <button id="btn-pay" type="button"
+            class="w-full py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm transition disabled:opacity-50">
+            Bayar &amp; Cetak Struk
+          </button>
+        </div>
+      </aside>
+    </section>
+
+    <!-- VIEW 2: BAL (+15% NAIK) & ECERAN (SESUAI PENJUAL + STOK) -->
+    <section id="view-bal" class="view-section hidden space-y-5 no-print">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <form id="bal-form" class="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-sm">
+          <div class="flex items-center justify-between">
+            <h2 id="bal-form-title" class="text-sm font-extrabold text-slate-900">Input Harga Bal (+15%) &amp; Eceran</h2>
+            <button id="btn-cancel-edit" type="button" class="hidden text-xs text-slate-500 hover:text-slate-800">Batal</button>
+          </div>
+          <input id="bal-edit-id" type="hidden" />
+
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label for="bal-sku" class="block text-xs font-semibold text-slate-700 mb-1">SKU</label>
+              <input id="bal-sku" type="text" required placeholder="SNK-05"
+                class="w-full px-2.5 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+            <div class="col-span-2">
+              <label for="bal-name" class="block text-xs font-semibold text-slate-700 mb-1">Nama Snack</label>
+              <input id="bal-name" type="text" required placeholder="Keripik Talas Gurih"
+                class="w-full px-2.5 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="bal-buy-price" class="block text-xs font-semibold text-slate-800 mb-1">Harga Beli per Bal (Rp)</label>
+              <input id="bal-buy-price" type="number" min="0" step="100" required placeholder="120000"
+                class="w-full px-3 py-2 text-sm font-bold rounded-lg border border-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+            <div>
+              <label for="bal-weight-kg" class="block text-xs font-semibold text-slate-800 mb-1">Isi Berat per Bal (kg)</label>
+              <input id="bal-weight-kg" type="number" min="0.1" step="0.1" required value="5"
+                class="w-full px-3 py-2 text-sm font-bold rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label for="bal-count" class="block text-xs font-semibold text-slate-700 mb-1">Stok Bal (bal)</label>
+              <input id="bal-count" type="number" min="0" step="0.5" required value="2"
+                class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+            <div>
+              <label for="ecer-stock-kg" class="block text-xs font-bold text-amber-900 mb-1">Stok Eceran (kg)</label>
+              <input id="ecer-stock-kg" type="number" min="0" step="0.1" required value="5"
+                class="w-full px-3 py-2 text-sm font-bold rounded-lg border border-amber-300 bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+          </div>
+
+          <div class="bg-amber-50 rounded-xl border border-amber-200 p-2.5 flex items-center justify-between">
+            <span class="text-xs text-amber-950 font-semibold">Harga Jual Bal (+15% dibulatkan naik)</span>
+            <span id="out-bal-sell" class="text-sm font-extrabold text-amber-900">Rp 0</span>
+          </div>
+
+          <!-- Isian Harga Eceran Bebas Sesuai Keinginan Penjual + Persenan Opsional -->
+          <div class="bg-slate-50 rounded-xl border border-slate-200 p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-slate-800">Harga Eceran (Diisi Penjual)</span>
+              <span id="out-modal-kg" class="text-[11px] text-slate-500">Modal/kg: Rp 0</span>
+            </div>
+            <div class="flex items-end gap-2 bg-white rounded-lg border border-slate-200 p-2">
+              <div class="flex-1">
+                <label for="in-laba-pct" class="block text-[11px] font-semibold text-slate-700 mb-0.5">Tambah Laba (%)</label>
+                <input id="in-laba-pct" type="number" min="0" max="500" step="1" placeholder="Contoh: 20"
+                  class="w-full px-2.5 py-1 text-sm font-semibold rounded-md border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              </div>
+              <button id="btn-apply-laba" type="button"
+                class="px-3 py-1.5 rounded-md text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white transition shrink-0">
+                Isi dari % Laba
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <label for="in-1ons" class="text-slate-600 block mb-1">1 ons (100 g)</label>
+                <input id="in-1ons" type="number" min="0" step="100" required
+                  class="w-full px-2.5 py-1.5 text-sm font-bold rounded-lg border border-amber-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              </div>
+              <div>
+                <label for="in-2ons" class="text-slate-600 block mb-1">2 ons (200 g)</label>
+                <input id="in-2ons" type="number" min="0" step="100" required
+                  class="w-full px-2.5 py-1.5 text-sm font-bold rounded-lg border border-amber-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              </div>
+              <div>
+                <label for="in-quarterkg" class="text-slate-600 block mb-1">1/4 kg (250 g)</label>
+                <input id="in-quarterkg" type="number" min="0" step="100" required
+                  class="w-full px-2.5 py-1.5 text-sm font-bold rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              </div>
+              <div>
+                <label for="in-3ons" class="text-slate-600 block mb-1">3 ons (300 g)</label>
+                <input id="in-3ons" type="number" min="0" step="100" required
+                  class="w-full px-2.5 py-1.5 text-sm font-bold rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              </div>
+              <div>
+                <label for="in-4ons" class="text-slate-600 block mb-1">4 ons (400 g)</label>
+                <input id="in-4ons" type="number" min="0" step="100" required
+                  class="w-full px-2.5 py-1.5 text-sm font-bold rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              </div>
+              <div>
+                <label for="in-halfkg" class="text-slate-600 block mb-1">1/2 kg (500 g)</label>
+                <input id="in-halfkg" type="number" min="0" step="100" required
+                  class="w-full px-2.5 py-1.5 text-sm font-bold rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              </div>
+              <div class="col-span-2">
+                <label for="in-1kg" class="text-slate-600 block mb-1">1 kg (1.000 g)</label>
+                <input id="in-1kg" type="number" min="0" step="100" required
+                  class="w-full px-2.5 py-1.5 text-sm font-bold rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              </div>
+            </div>
+          </div>
+
+          <button type="submit"
+            class="w-full py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold transition">
+            Simpan Snack ke Kasir
+          </button>
+        </form>
+
+        <!-- Tabel Rekap -->
+        <div class="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-sm">
+          <div>
+            <h2 class="text-sm font-extrabold text-slate-900">Daftar Harga &amp; Stok Snack (1 ons s/d 1 kg)</h2>
+            <p class="text-xs text-slate-500">Harga bal +15% dibulatkan naik; harga eceran sesuai input penjual</p>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase">
+                  <th class="py-2 pr-2">Snack &amp; Stok</th>
+                  <th class="py-2 px-1.5 text-right">Beli/Bal</th>
+                  <th class="py-2 px-1.5 text-right">1 ons</th>
+                  <th class="py-2 px-1.5 text-right">2 ons</th>
+                  <th class="py-2 px-1.5 text-right">1/4 kg</th>
+                  <th class="py-2 px-1.5 text-right">3 ons</th>
+                  <th class="py-2 px-1.5 text-right">4 ons</th>
+                  <th class="py-2 px-1.5 text-right">1/2 kg</th>
+                  <th class="py-2 px-1.5 text-right">1 kg</th>
+                  <th class="py-2 pl-2 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="bal-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: RIWAYAT & STRUK -->
+    <section id="view-laporan" class="view-section hidden space-y-5">
+      <div class="bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-sm no-print">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-extrabold text-slate-900">Riwayat Transaksi</h2>
+          <button id="btn-csv" type="button"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 text-slate-700 hover:bg-slate-50">
+            Export CSV
+          </button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr class="border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase">
+                <th class="py-2 pr-2">No. Struk</th>
+                <th class="py-2 px-2">Waktu</th>
+                <th class="py-2 px-2">Metode</th>
+                <th class="py-2 px-2 text-right">Total</th>
+                <th class="py-2 pl-2 text-right">Struk</th>
+              </tr>
+            </thead>
+            <tbody id="tx-table-body" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="receipt-box" class="max-w-sm mx-auto bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+        <div class="text-center border-b border-dashed border-slate-300 pb-3">
+          <h3 class="text-sm font-extrabold text-slate-900">STRUK KASIR SNACK</h3>
+          <p class="text-[11px] text-slate-500">Terima kasih atas pembelian Anda</p>
+        </div>
+        <div id="receipt-body" class="py-3 text-xs space-y-2.5">
+          <p class="text-center text-slate-400 py-5">Belum ada struk dipilih.</p>
+        </div>
+        <div class="pt-3 border-t border-dashed border-slate-300 flex justify-end no-print">
+          <button id="btn-print" type="button"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white hover:bg-slate-800">
+            Cetak Struk
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: KONEKSI SUPABASE -->
+    <section id="view-db" class="view-section hidden no-print">
+      <div class="max-w-xl mx-auto bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-sm">
+        <div>
+          <h2 class="text-sm font-extrabold text-slate-900">Koneksi Supabase</h2>
+          <p class="text-xs text-slate-500 mt-1">
+            Isi <code class="bg-slate-100 px-1 rounded">SUPABASE_CONFIG.URL</code> dan <code class="bg-slate-100 px-1 rounded">SUPABASE_CONFIG.ANON_KEY</code> di bagian atas kode atau di form di bawah ini setelah menjalankan <code class="bg-slate-100 px-1 rounded">supabase_setup.sql</code>. Kosongkan untuk memakai Mode Demo.
+          </p>
+        </div>
+        <div class="space-y-3">
+          <div>
+            <label for="sb-url" class="block text-xs font-semibold text-slate-700 mb-1">Supabase Project URL</label>
+            <input id="sb-url" type="url" placeholder="https://xxxx.supabase.co"
+              class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+          <div>
+            <label for="sb-key" class="block text-xs font-semibold text-slate-700 mb-1">Supabase Anon Key</label>
+            <input id="sb-key" type="password" placeholder="eyJ..."
+              class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+        </div>
+        <div class="flex gap-2">
+          <button id="btn-sb-save" type="button"
+            class="px-4 py-2 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white">
+            Simpan &amp; Hubungkan
+          </button>
+          <button id="btn-sb-demo" type="button"
+            class="px-4 py-2 rounded-lg text-xs font-bold border border-slate-300 text-slate-700 hover:bg-slate-50">
+            Mode Demo
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const MARKUP_BAL = 1.15;
+
+    function roundUpRupiah(val, step = 100) {
+      const num = Math.max(0, Number(val) || 0);
+      if (num <= 0) return 0;
+      return Math.ceil(num / step) * step;
+    }
+
+    function computeBalPricing(buyBalPrice, balKg, customEcer = null) {
+      const buyBal = Math.max(0, Number(buyBalPrice) || 0);
+      const weightKg = Math.max(0.1, Number(balKg) || 1);
+      const sellBal = roundUpRupiah(buyBal * MARKUP_BAL, 100);
+      const buyPerKg = Math.round(buyBal / weightKg);
+      const defaultKg = roundUpRupiah(buyPerKg, 100);
+
+      const c = customEcer || {};
+      const oneOns = c.oneOns !== undefined ? Math.max(0, Number(c.oneOns) || 0) : roundUpRupiah(defaultKg * 0.1, 100);
+      const twoOns = c.twoOns !== undefined ? Math.max(0, Number(c.twoOns) || 0) : roundUpRupiah(defaultKg * 0.2, 100);
+      const quarterKg = c.quarterKg !== undefined ? Math.max(0, Number(c.quarterKg) || 0) : roundUpRupiah(defaultKg * 0.25, 100);
+      const threeOns = c.threeOns !== undefined ? Math.max(0, Number(c.threeOns) || 0) : roundUpRupiah(defaultKg * 0.3, 100);
+      const fourOns = c.fourOns !== undefined ? Math.max(0, Number(c.fourOns) || 0) : roundUpRupiah(defaultKg * 0.4, 100);
+      const halfKg = c.halfKg !== undefined ? Math.max(0, Number(c.halfKg) || 0) : roundUpRupiah(defaultKg * 0.5, 100);
+      const perKg = c.perKg !== undefined ? Math.max(0, Number(c.perKg) || 0) : defaultKg;
+
+      return { buyPerKg, sellBal, oneOns, twoOns, quarterKg, threeOns, fourOns, halfKg, perKg };
+    }
+
+    const SEED_BAL = [
+      { id: 'b-1', sku: 'SNK-01', name: 'Keripik Singkong Balado', buyBal: 120000, balKg: 5, ecer: { oneOns: 3500, twoOns: 6500, quarterKg: 8000, threeOns: 9500, fourOns: 12500, halfKg: 15500, perKg: 30000 }, balStock: 3, ecerStockKg: 6.5 },
+      { id: 'b-2', sku: 'SNK-02', name: 'Makaroni Keju Gurih', buyBal: 140000, balKg: 5, ecer: { oneOns: 4000, twoOns: 7500, quarterKg: 9500, threeOns: 11000, fourOns: 14500, halfKg: 18000, perKg: 35000 }, balStock: 2, ecerStockKg: 4.0 },
+      { id: 'b-3', sku: 'SNK-03', name: 'Kacang Bawang Kupas', buyBal: 160000, balKg: 4, ecer: { oneOns: 5500, twoOns: 10000, quarterKg: 13000, threeOns: 14500, fourOns: 19500, halfKg: 25000, perKg: 48000 }, balStock: 2, ecerStockKg: 3.2 },
+      { id: 'b-4', sku: 'SNK-04', name: 'Keripik Pisang Cokelat', buyBal: 135000, balKg: 5, ecer: { oneOns: 4000, twoOns: 7000, quarterKg: 9000, threeOns: 10500, fourOns: 14000, halfKg: 17500, perKg: 34000 }, balStock: 4, ecerStockKg: 5.0 }
+    ];
+
+    const state = {
+      view: 'kasir',
+      search: '',
+      payment: 'Tunai',
+      items: SEED_BAL.map(x => ({ ...x, pricing: computeBalPricing(x.buyBal, x.balKg, x.ecer) })),
+      cart: [],
+      transactions: [],
+      selectedReceipt: null,
+      sbClient: null,
+      sbConnected: false
+    };
+
+    function rp(n) {
+      return 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+    }
+
+    function toast(msg, type = 'ok') {
+      const box = document.getElementById('toast-box');
+      const div = document.createElement('div');
+      div.className = `${type === 'err' ? 'bg-rose-700' : 'bg-slate-900'} text-white px-3.5 py-2 rounded-xl text-xs font-medium shadow-md`;
+      div.textContent = msg;
+      box.appendChild(div);
+      setTimeout(() => div.remove(), 2600);
+    }
+
+    function saveLocal() {
+      try {
+        localStorage.setItem('snack_pro_v1', JSON.stringify({
+          items: state.items.map(({ id, sku, name, buyBal, balKg, ecer, balStock, ecerStockKg }) => ({ id, sku, name, buyBal, balKg, ecer, balStock, ecerStockKg })),
+          transactions: state.transactions
+        }));
+      } catch (e) {}
+    }
+
+    function loadLocal() {
+      try {
+        const raw = localStorage.getItem('snack_pro_v1');
+        if (raw) {
+          const d = JSON.parse(raw);
+          if (Array.isArray(d.items) && d.items.length) {
+            state.items = d.items.map(x => ({ ...x, ecerStockKg: Math.max(0, Number(x.ecerStockKg) || 0), pricing: computeBalPricing(x.buyBal, x.balKg, x.ecer) }));
+          }
+          if (Array.isArray(d.transactions)) {
+            state.transactions = d.transactions;
+          }
+        }
+        const savedCfg = JSON.parse(localStorage.getItem('snack_pro_sb_cfg') || '{}');
+        const initialUrl = savedCfg.url || (SUPABASE_CONFIG.URL && !SUPABASE_CONFIG.URL.startsWith('GANTI_') ? SUPABASE_CONFIG.URL : '');
+        const initialKey = savedCfg.key || (SUPABASE_CONFIG.ANON_KEY && !SUPABASE_CONFIG.ANON_KEY.startsWith('GANTI_') ? SUPABASE_CONFIG.ANON_KEY : '');
+        if (initialUrl && initialKey) {
+          document.getElementById('sb-url').value = initialUrl;
+          document.getElementById('sb-key').value = initialKey;
+          connectSb(false);
+        }
+      } catch (e) {}
+    }
+
+    async function connectSb(showMsg = true) {
+      const url = document.getElementById('sb-url').value.trim();
+      const key = document.getElementById('sb-key').value.trim();
+      if (!url || !key || !window.supabase) {
+        state.sbClient = null;
+        state.sbConnected = false;
+        updateBadge();
+        if (showMsg) toast('Masukkan URL dan Anon Key Supabase.', 'err');
+        return;
+      }
+      try {
+        state.sbClient = window.supabase.createClient(url, key);
+        try { localStorage.setItem('snack_pro_sb_cfg', JSON.stringify({ url, key })); } catch (e) {}
+        const { data, error } = await state.sbClient.rpc('kasir_api', { p_action: 'getDashboardBundle', p_args: [] });
+        if (error) throw error;
+        state.sbConnected = true;
+        updateBadge();
+        if (data && Array.isArray(data.products) && data.products.length) {
+          state.items = data.products.map(p => {
+            const ecer = {
+              oneOns: Number(p.Price1Ons) || 0,
+              twoOns: Number(p.Price2Ons) || 0,
+              quarterKg: Number(p.PriceQuarterKg) || 0,
+              threeOns: Number(p.Price3Ons) || 0,
+              fourOns: Number(p.Price4Ons) || 0,
+              halfKg: Number(p.PriceHalfKg) || 0,
+              perKg: Number(p.Price1Kg) || 0
+            };
+            return {
+              id: p.ProductID,
+              sku: p.SKU,
+              name: p.ProductName,
+              buyBal: Number(p.BuyBalPrice) || 0,
+              balKg: Number(p.BalWeightKg) || 5,
+              balStock: Number(p.BalStock) || 0,
+              ecerStockKg: Number(p.EcerStockKg) || 0,
+              ecer,
+              pricing: computeBalPricing(p.BuyBalPrice, p.BalWeightKg, ecer)
+            };
+          });
+        }
+        render();
+        if (showMsg) toast('Terhubung ke Supabase!');
+      } catch (err) {
+        state.sbConnected = false;
+        updateBadge();
+        if (showMsg) toast('Koneksi gagal, tetap di Mode Demo.', 'err');
+      }
+    }
+
+    function updateBadge() {
+      const b = document.getElementById('db-badge');
+      if (!b) return;
+      if (state.sbConnected) {
+        b.className = 'hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 shrink-0';
+        b.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span>Supabase Aktif';
+      } else {
+        b.className = 'hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-400/20 text-amber-200 border border-amber-400/40 shrink-0';
+        b.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-400"></span>Mode Demo';
+      }
+    }
+
+    function setView(v) {
+      state.view = v;
+      document.querySelectorAll('.view-section').forEach(el => el.classList.toggle('hidden', el.id !== `view-${v}`));
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.view === v;
+        btn.className = active
+          ? 'nav-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-slate-950 transition'
+          : 'nav-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-200 hover:bg-slate-800 transition';
+      });
+    }
+
+    function syncDefaultsFromBuyBal() {
+      const buyBal = Number(document.getElementById('bal-buy-price').value) || 0;
+      const balKg = Number(document.getElementById('bal-weight-kg').value) || 1;
+      const p = computeBalPricing(buyBal, balKg);
+      document.getElementById('out-bal-sell').textContent = rp(p.sellBal);
+      document.getElementById('out-modal-kg').textContent = `Modal/kg: ${rp(p.buyPerKg)}`;
+      document.getElementById('in-1ons').value = String(p.oneOns);
+      document.getElementById('in-2ons').value = String(p.twoOns);
+      document.getElementById('in-quarterkg').value = String(p.quarterKg);
+      document.getElementById('in-3ons').value = String(p.threeOns);
+      document.getElementById('in-4ons').value = String(p.fourOns);
+      document.getElementById('in-halfkg').value = String(p.halfKg);
+      document.getElementById('in-1kg').value = String(p.perKg);
+    }
+
+    function updateCalculatorPreview() {
+      const buyBal = Number(document.getElementById('bal-buy-price').value) || 0;
+      const balKg = Number(document.getElementById('bal-weight-kg').value) || 1;
+      const p = computeBalPricing(buyBal, balKg);
+      document.getElementById('out-bal-sell').textContent = rp(p.sellBal);
+      document.getElementById('out-modal-kg').textContent = `Modal/kg: ${rp(p.buyPerKg)}`;
+    }
+
+    function addPackToCart(itemId, packKey, packLabel, packKg) {
+      const item = state.items.find(x => x.id === itemId);
+      if (!item) return;
+      const unitPrice = item.pricing[packKey];
+      const cartKey = `${itemId}__${packKey}`;
+      const existing = state.cart.find(c => c.key === cartKey);
+      if (existing) existing.qty += 1;
+      else state.cart.push({ key: cartKey, itemId, label: `${item.name} (${packLabel})`, price: unitPrice, kg: packKg, qty: 1 });
+      renderCart();
+    }
+
+    function changeCartQty(key, delta) {
+      const idx = state.cart.findIndex(c => c.key === key);
+      if (idx === -1) return;
+      const next = state.cart[idx].qty + delta;
+      if (next <= 0) state.cart.splice(idx, 1);
+      else state.cart[idx].qty = next;
+      renderCart();
+    }
+
+    function totals() {
+      const subtotal = state.cart.reduce((s, i) => s + i.price * i.qty, 0);
+      const disc = Math.min(Math.max(0, Number(document.getElementById('cart-discount').value) || 0), subtotal);
+      const total = Math.max(0, subtotal - disc);
+      const cash = state.payment === 'Tunai' ? Math.max(0, Number(document.getElementById('cart-cash').value) || 0) : total;
+      const change = state.payment === 'Tunai' ? Math.max(0, cash - total) : 0;
+      return { subtotal, disc, total, cash, change };
+    }
+
+    function renderCart() {
+      const list = document.getElementById('cart-list');
+      if (!state.cart.length) {
+        list.innerHTML = '<p class="text-center py-6 text-xs text-slate-400">Klik ukuran jual (1 ons s/d 1 kg) pada snack.</p>';
+      } else {
+        list.innerHTML = state.cart.map(it => `
+          <div class="flex items-center justify-between gap-2 bg-slate-50 rounded-lg p-2 border border-slate-200/80">
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-semibold text-slate-900 truncate">${it.label}</p>
+              <p class="text-[11px] text-slate-500">${rp(it.price)} &times; ${it.qty} = <strong>${rp(it.price * it.qty)}</strong></p>
+            </div>
+            <div class="flex items-center gap-1">
+              <button type="button" data-dec="${it.key}" class="c-dec w-6 h-6 rounded bg-white border border-slate-300 text-xs font-bold">-</button>
+              <span class="w-5 text-center text-xs font-bold">${it.qty}</span>
+              <button type="button" data-inc="${it.key}" class="c-inc w-6 h-6 rounded bg-white border border-slate-300 text-xs font-bold">+</button>
+            </div>
+          </div>`).join('');
+        list.querySelectorAll('.c-dec').forEach(b => b.addEventListener('click', () => changeCartQty(b.dataset.dec, -1)));
+        list.querySelectorAll('.c-inc').forEach(b => b.addEventListener('click', () => changeCartQty(b.dataset.inc, 1)));
+      }
+      const t = totals();
+      document.getElementById('cart-subtotal').textContent = rp(t.subtotal);
+      document.getElementById('cart-total').textContent = rp(t.total);
+      document.getElementById('cart-change').textContent = rp(t.change);
+      document.getElementById('btn-pay').disabled = state.cart.length === 0;
+    }
+
+    async function checkout() {
+      if (!state.cart.length) return;
+      const t = totals();
+      if (state.payment === 'Tunai' && t.cash < t.total) {
+        return toast('Uang bayar kurang dari total.', 'err');
+      }
+      const code = 'SNK-' + Date.now().toString().slice(-7);
+      const tx = {
+        code,
+        at: new Date().toISOString(),
+        payment: state.payment,
+        subtotal: t.subtotal,
+        discount: t.disc,
+        total: t.total,
+        cash: t.cash,
+        change: t.change,
+        items: state.cart.map(i => ({ ...i, lineTotal: i.price * i.qty }))
+      };
+
+      tx.items.forEach(it => {
+        const prod = state.items.find(x => x.id === it.itemId);
+        if (!prod) return;
+        const soldKg = (Number(it.kg) || 0) * (Number(it.qty) || 0);
+        const currEcer = Math.max(0, Number(prod.ecerStockKg) || 0);
+        if (currEcer >= soldKg) {
+          prod.ecerStockKg = Number((currEcer - soldKg).toFixed(3));
+        } else {
+          const sisaKg = soldKg - currEcer;
+          prod.ecerStockKg = 0;
+          if (prod.balKg > 0) {
+            prod.balStock = Math.max(0, Number((prod.balStock - sisaKg / prod.balKg).toFixed(3)));
+          }
+        }
+      });
+
+      state.transactions.unshift(tx);
+      state.selectedReceipt = tx;
+
+      if (state.sbClient && state.sbConnected) {
+        try {
+          await state.sbClient.rpc('kasir_api', {
+            p_action: 'checkoutTransaction',
+            p_args: [{
+              ReceiptCode: tx.code,
+              CashierName: 'Kasir Utama',
+              PaymentMethod: tx.payment,
+              Subtotal: tx.subtotal,
+              DiscountAmount: tx.discount,
+              TotalAmount: tx.total,
+              CashReceived: tx.cash,
+              ChangeAmount: tx.change,
+              Items: tx.items.map(i => ({ ProductID: i.itemId, Label: i.label, Kg: i.kg, Qty: i.qty, Price: i.price, LineTotal: i.lineTotal }))
+            }]
+          });
+        } catch (e) {}
+      }
+
+      saveLocal();
+      state.cart = [];
+      document.getElementById('cart-discount').value = '0';
+      document.getElementById('cart-cash').value = '0';
+      renderReceipt(tx);
+      render();
+      setView('laporan');
+      toast(`Struk ${code} tersimpan!`);
+    }
+
+    function renderReceipt(tx) {
+      const el = document.getElementById('receipt-body');
+      if (!tx) {
+        el.innerHTML = '<p class="text-center text-slate-400 py-5">Belum ada struk dipilih.</p>';
+        return;
+      }
+      el.innerHTML = `
+        <div class="text-[11px] text-slate-500 border-b border-dashed border-slate-200 pb-2 space-y-0.5">
+          <div class="flex justify-between"><span>No. Struk</span><strong class="text-slate-900">${tx.code}</strong></div>
+          <div class="flex justify-between"><span>Waktu</span><span>${new Date(tx.at).toLocaleString('id-ID')}</span></div>
+          <div class="flex justify-between"><span>Bayar</span><span>${tx.payment}</span></div>
+        </div>
+        <div class="border-b border-dashed border-slate-200 py-2 space-y-1">
+          ${tx.items.map(i => `<div class="flex justify-between"><span>${i.label} x${i.qty}</span><span class="font-medium">${rp(i.lineTotal)}</span></div>`).join('')}
+        </div>
+        <div class="space-y-1">
+          <div class="flex justify-between text-slate-600"><span>Subtotal</span><span>${rp(tx.subtotal)}</span></div>
+          <div class="flex justify-between text-slate-600"><span>Diskon</span><span>-${rp(tx.discount)}</span></div>
+          <div class="flex justify-between font-bold text-sm text-slate-900 pt-1"><span>Total</span><span>${rp(tx.total)}</span></div>
+          <div class="flex justify-between text-slate-600"><span>Tunai/Bayar</span><span>${rp(tx.cash)}</span></div>
+          <div class="flex justify-between font-semibold text-emerald-700"><span>Kembali</span><span>${rp(tx.change)}</span></div>
+        </div>`;
+    }
+
+    function render() {
+      const today = new Date().toISOString().slice(0, 10);
+      const omzet = state.transactions
+        .filter(t => (t.at || '').slice(0, 10) === today)
+        .reduce((s, t) => s + (Number(t.total) || 0), 0);
+      const totalKgStock = state.items.reduce((s, p) => s + (Number(p.ecerStockKg) || 0) + (Number(p.balStock) || 0) * (Number(p.balKg) || 0), 0);
+
+      document.getElementById('kpi-omzet').textContent = rp(omzet);
+      document.getElementById('kpi-tx').textContent = `${state.transactions.length} struk`;
+      document.getElementById('kpi-items').textContent = `${state.items.length} jenis`;
+      document.getElementById('kpi-kg').textContent = `${totalKgStock.toFixed(1)} kg`;
+
+      const q = state.search.trim().toLowerCase();
+      const filtered = state.items.filter(p => !q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q));
+
+      const grid = document.getElementById('pos-grid');
+      grid.innerHTML = filtered.map(p => {
+        const pr = p.pricing;
+        return `
+          <div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5 shadow-sm">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <span class="text-[11px] font-semibold text-slate-400">${p.sku} &bull; Bal ${rp(pr.sellBal)} (+15%)</span>
+                <h3 class="text-sm font-extrabold text-slate-900">${p.name}</h3>
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+                Ecer ${(Number(p.ecerStockKg) || 0).toFixed(1)} kg &bull; Bal ${p.balStock}
+              </span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5 text-xs">
+              <button type="button" data-id="${p.id}" data-key="oneOns" data-label="1 ons" data-kg="0.1"
+                class="pack-btn p-2 rounded-lg border border-amber-200 bg-amber-50/40 hover:border-amber-500 text-left transition">
+                <span class="block text-[11px] text-amber-800 font-medium">1 ons</span>
+                <span class="font-bold text-amber-800">${rp(pr.oneOns)}</span>
+              </button>
+              <button type="button" data-id="${p.id}" data-key="twoOns" data-label="2 ons" data-kg="0.2"
+                class="pack-btn p-2 rounded-lg border border-amber-200 bg-amber-50/40 hover:border-amber-500 text-left transition">
+                <span class="block text-[11px] text-amber-800 font-medium">2 ons</span>
+                <span class="font-bold text-amber-800">${rp(pr.twoOns)}</span>
+              </button>
+              <button type="button" data-id="${p.id}" data-key="quarterKg" data-label="1/4 kg" data-kg="0.25"
+                class="pack-btn p-2 rounded-lg border border-slate-200 hover:border-amber-500 hover:bg-amber-50/50 text-left transition">
+                <span class="block text-[11px] text-slate-500">1/4 kg</span>
+                <span class="font-bold text-slate-900">${rp(pr.quarterKg)}</span>
+              </button>
+              <button type="button" data-id="${p.id}" data-key="threeOns" data-label="3 ons" data-kg="0.3"
+                class="pack-btn p-2 rounded-lg border border-slate-200 hover:border-amber-500 hover:bg-amber-50/50 text-left transition">
+                <span class="block text-[11px] text-slate-500">3 ons</span>
+                <span class="font-bold text-slate-900">${rp(pr.threeOns)}</span>
+              </button>
+              <button type="button" data-id="${p.id}" data-key="fourOns" data-label="4 ons" data-kg="0.4"
+                class="pack-btn p-2 rounded-lg border border-slate-200 hover:border-amber-500 hover:bg-amber-50/50 text-left transition">
+                <span class="block text-[11px] text-slate-500">4 ons</span>
+                <span class="font-bold text-slate-900">${rp(pr.fourOns)}</span>
+              </button>
+              <button type="button" data-id="${p.id}" data-key="halfKg" data-label="1/2 kg" data-kg="0.5"
+                class="pack-btn p-2 rounded-lg border border-slate-200 hover:border-amber-500 hover:bg-amber-50/50 text-left transition">
+                <span class="block text-[11px] text-slate-500">1/2 kg</span>
+                <span class="font-bold text-slate-900">${rp(pr.halfKg)}</span>
+              </button>
+              <button type="button" data-id="${p.id}" data-key="perKg" data-label="1 kg" data-kg="1"
+                class="pack-btn col-span-2 p-2 rounded-lg border border-slate-200 hover:border-amber-500 hover:bg-amber-50/50 text-left transition flex items-center justify-between">
+                <span class="text-[11px] text-slate-500">1 kg (1.000 g)</span>
+                <span class="font-bold text-slate-900">${rp(pr.perKg)}</span>
+              </button>
+            </div>
+          </div>`;
+      }).join('');
+
+      grid.querySelectorAll('.pack-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          addPackToCart(b.dataset.id, b.dataset.key, b.dataset.label, Number(b.dataset.kg));
+        });
+      });
+
+      renderCart();
+
+      const balBody = document.getElementById('bal-table-body');
+      balBody.innerHTML = state.items.map(p => {
+        const pr = p.pricing;
+        return `
+          <tr>
+            <td class="py-2 pr-2">
+              <div class="font-bold text-slate-900">${p.name}</div>
+              <div class="text-[11px] text-slate-500">Ecer: <strong class="text-amber-800">${(Number(p.ecerStockKg) || 0).toFixed(1)} kg</strong> &bull; Bal: ${p.balStock} (${p.balKg} kg)</div>
+            </td>
+            <td class="py-2 px-1.5 text-right text-slate-600">${rp(p.buyBal)}</td>
+            <td class="py-2 px-1.5 text-right font-bold text-amber-700">${rp(pr.oneOns)}</td>
+            <td class="py-2 px-1.5 text-right font-semibold text-amber-700">${rp(pr.twoOns)}</td>
+            <td class="py-2 px-1.5 text-right font-semibold">${rp(pr.quarterKg)}</td>
+            <td class="py-2 px-1.5 text-right font-semibold">${rp(pr.threeOns)}</td>
+            <td class="py-2 px-1.5 text-right font-semibold">${rp(pr.fourOns)}</td>
+            <td class="py-2 px-1.5 text-right font-semibold">${rp(pr.halfKg)}</td>
+            <td class="py-2 px-1.5 text-right font-semibold">${rp(pr.perKg)}</td>
+            <td class="py-2 pl-2 text-right whitespace-nowrap">
+              <button type="button" data-edit="${p.id}" class="edit-bal-btn px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Edit</button>
+            </td>
+          </tr>`;
+      }).join('');
+
+      balBody.querySelectorAll('.edit-bal-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          const p = state.items.find(x => x.id === b.dataset.edit);
+          if (!p) return;
+          document.getElementById('bal-edit-id').value = p.id;
+          document.getElementById('bal-sku').value = p.sku;
+          document.getElementById('bal-name').value = p.name;
+          document.getElementById('bal-buy-price').value = p.buyBal;
+          document.getElementById('bal-weight-kg').value = p.balKg;
+          document.getElementById('bal-count').value = p.balStock;
+          document.getElementById('ecer-stock-kg').value = String(p.ecerStockKg ?? 0);
+          document.getElementById('out-bal-sell').textContent = rp(p.pricing.sellBal);
+          document.getElementById('out-modal-kg').textContent = `Modal/kg: ${rp(p.pricing.buyPerKg)}`;
+          document.getElementById('in-1ons').value = String(p.pricing.oneOns);
+          document.getElementById('in-2ons').value = String(p.pricing.twoOns);
+          document.getElementById('in-quarterkg').value = String(p.pricing.quarterKg);
+          document.getElementById('in-3ons').value = String(p.pricing.threeOns);
+          document.getElementById('in-4ons').value = String(p.pricing.fourOns);
+          document.getElementById('in-halfkg').value = String(p.pricing.halfKg);
+          document.getElementById('in-1kg').value = String(p.pricing.perKg);
+          document.getElementById('bal-form-title').textContent = 'Edit Snack';
+          document.getElementById('btn-cancel-edit').classList.remove('hidden');
+        });
+      });
+
+      const txBody = document.getElementById('tx-table-body');
+      txBody.innerHTML = state.transactions.length
+        ? state.transactions.map(t => `
+          <tr>
+            <td class="py-2 pr-2 font-bold">${t.code}</td>
+            <td class="py-2 px-2 text-xs text-slate-500">${new Date(t.at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</td>
+            <td class="py-2 px-2 text-xs">${t.payment}</td>
+            <td class="py-2 px-2 text-right font-bold">${rp(t.total)}</td>
+            <td class="py-2 pl-2 text-right">
+              <button type="button" data-tx="${t.code}" class="tx-btn px-2 py-1 rounded bg-amber-50 text-amber-800 text-xs font-bold">Struk</button>
+            </td>
+          </tr>`).join('')
+        : '<tr><td colspan="5" class="py-5 text-center text-slate-400">Belum ada transaksi.</td></tr>';
+
+      txBody.querySelectorAll('.tx-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          const found = state.transactions.find(x => x.code === b.dataset.tx);
+          if (found) {
+            state.selectedReceipt = found;
+            renderReceipt(found);
+          }
+        });
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      loadLocal();
+      syncDefaultsFromBuyBal();
+
+      document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+      document.getElementById('pos-search').addEventListener('input', e => { state.search = e.target.value; render(); });
+      document.getElementById('btn-clear-cart').addEventListener('click', () => { state.cart = []; renderCart(); });
+      document.getElementById('cart-discount').addEventListener('input', renderCart);
+      document.getElementById('cart-cash').addEventListener('input', renderCart);
+
+      document.querySelectorAll('.pay-btn').forEach(b => b.addEventListener('click', () => {
+        state.payment = b.dataset.pay;
+        document.querySelectorAll('.pay-btn').forEach(x => {
+          const on = x.dataset.pay === state.payment;
+          x.className = on
+            ? 'pay-btn py-1.5 rounded-lg text-xs font-bold bg-amber-600 text-white'
+            : 'pay-btn py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200';
+        });
+        document.getElementById('cash-area').classList.toggle('hidden', state.payment !== 'Tunai');
+        renderCart();
+      }));
+
+      document.querySelectorAll('.quick-cash').forEach(b => b.addEventListener('click', () => {
+        const t = totals();
+        document.getElementById('cart-cash').value = b.dataset.cash === 'pas' ? String(t.total) : b.dataset.cash;
+        renderCart();
+      }));
+
+      document.getElementById('btn-pay').addEventListener('click', checkout);
+      document.getElementById('bal-buy-price').addEventListener('input', syncDefaultsFromBuyBal);
+      document.getElementById('bal-weight-kg').addEventListener('input', syncDefaultsFromBuyBal);
+      ['in-1ons', 'in-2ons', 'in-quarterkg', 'in-3ons', 'in-4ons', 'in-halfkg', 'in-1kg'].forEach(id => {
+        document.getElementById(id).addEventListener('input', updateCalculatorPreview);
+      });
+
+      document.getElementById('btn-apply-laba').addEventListener('click', () => {
+        const pct = Math.max(0, Number(document.getElementById('in-laba-pct').value) || 0);
+        const buyBal = Math.max(0, Number(document.getElementById('bal-buy-price').value) || 0);
+        const balKg = Math.max(0.1, Number(document.getElementById('bal-weight-kg').value) || 1);
+        const baseKg = buyBal / balKg;
+        const perKg = roundUpRupiah(baseKg * (1 + pct / 100), 100);
+        document.getElementById('in-1ons').value = String(roundUpRupiah(perKg * 0.1, 100));
+        document.getElementById('in-2ons').value = String(roundUpRupiah(perKg * 0.2, 100));
+        document.getElementById('in-quarterkg').value = String(roundUpRupiah(perKg * 0.25, 100));
+        document.getElementById('in-3ons').value = String(roundUpRupiah(perKg * 0.3, 100));
+        document.getElementById('in-4ons').value = String(roundUpRupiah(perKg * 0.4, 100));
+        document.getElementById('in-halfkg').value = String(roundUpRupiah(perKg * 0.5, 100));
+        document.getElementById('in-1kg').value = String(perKg);
+        toast(`Harga eceran diisi dari laba +${pct}% (bisa diubah bebas).`);
+      });
+
+      document.getElementById('btn-cancel-edit').addEventListener('click', () => {
+        document.getElementById('bal-form').reset();
+        document.getElementById('bal-edit-id').value = '';
+        document.getElementById('bal-weight-kg').value = '5';
+        document.getElementById('bal-count').value = '2';
+        document.getElementById('ecer-stock-kg').value = '5';
+        document.getElementById('bal-form-title').textContent = 'Input Harga Bal (+15%) & Eceran';
+        document.getElementById('btn-cancel-edit').classList.add('hidden');
+        syncDefaultsFromBuyBal();
+      });
+
+      document.getElementById('bal-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const editId = document.getElementById('bal-edit-id').value.trim();
+        const sku = document.getElementById('bal-sku').value.trim();
+        const name = document.getElementById('bal-name').value.trim();
+        const buyBal = Math.max(0, Number(document.getElementById('bal-buy-price').value) || 0);
+        const balKg = Math.max(0.1, Number(document.getElementById('bal-weight-kg').value) || 1);
+        const balStock = Math.max(0, Number(document.getElementById('bal-count').value) || 0);
+        const ecerStockKg = Math.max(0, Number(document.getElementById('ecer-stock-kg').value) || 0);
+        if (!sku || !name) return;
+
+        const ecer = {
+          oneOns: Math.max(0, Number(document.getElementById('in-1ons').value) || 0),
+          twoOns: Math.max(0, Number(document.getElementById('in-2ons').value) || 0),
+          quarterKg: Math.max(0, Number(document.getElementById('in-quarterkg').value) || 0),
+          threeOns: Math.max(0, Number(document.getElementById('in-3ons').value) || 0),
+          fourOns: Math.max(0, Number(document.getElementById('in-4ons').value) || 0),
+          halfKg: Math.max(0, Number(document.getElementById('in-halfkg').value) || 0),
+          perKg: Math.max(0, Number(document.getElementById('in-1kg').value) || 0)
+        };
+
+        const pricing = computeBalPricing(buyBal, balKg, ecer);
+        const recordId = editId || ('b-' + Date.now());
+        const itemObj = { id: recordId, sku, name, buyBal, balKg, ecer, balStock, ecerStockKg, pricing };
+
+        if (editId) {
+          const idx = state.items.findIndex(x => x.id === editId);
+          if (idx !== -1) state.items[idx] = itemObj;
+        } else {
+          state.items.push(itemObj);
+        }
+
+        if (state.sbClient && state.sbConnected) {
+          try {
+            await state.sbClient.rpc('kasir_api', {
+              p_action: 'saveSnackProduct',
+              p_args: [{
+                ProductID: editId || '',
+                SKU: sku,
+                ProductName: name,
+                Category: 'Snack Timbangan',
+                BuyBalPrice: buyBal,
+                BalWeightKg: balKg,
+                BalStock: balStock,
+                EcerStockKg: ecerStockKg,
+                Price1Ons: ecer.oneOns,
+                Price2Ons: ecer.twoOns,
+                PriceQuarterKg: ecer.quarterKg,
+                Price3Ons: ecer.threeOns,
+                Price4Ons: ecer.fourOns,
+                PriceHalfKg: ecer.halfKg,
+                Price1Kg: ecer.perKg
+              }]
+            });
+          } catch (err) {}
+        }
+
+        saveLocal();
+        document.getElementById('bal-form').reset();
+        document.getElementById('bal-edit-id').value = '';
+        document.getElementById('bal-weight-kg').value = '5';
+        document.getElementById('bal-count').value = '2';
+        document.getElementById('ecer-stock-kg').value = '5';
+        document.getElementById('bal-form-title').textContent = 'Input Harga Bal (+15%) & Eceran';
+        document.getElementById('btn-cancel-edit').classList.add('hidden');
+        syncDefaultsFromBuyBal();
+        render();
+        toast('Snack tersimpan!');
+      });
+
+      document.getElementById('btn-csv').addEventListener('click', () => {
+        if (!state.transactions.length) return toast('Belum ada transaksi.', 'err');
+        const rows = ['No_Struk,Waktu,Metode,Total'];
+        state.transactions.forEach(t => rows.push(`"${t.code}","${t.at}","${t.payment}",${t.total}`));
+        const blob = new Blob([rows.join('\n')], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'transaksi-snack-pro.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+
+      document.getElementById('btn-print').addEventListener('click', () => window.print());
+      document.getElementById('btn-sb-save').addEventListener('click', () => connectSb(true));
+      document.getElementById('btn-sb-demo').addEventListener('click', () => {
+        state.sbClient = null;
+        state.sbConnected = false;
+        try { localStorage.removeItem('snack_pro_sb_cfg'); } catch (e) {}
+        updateBadge();
+        toast('Mode Demo aktif.');
+      });
+
+      render();
+    });
+  </script>
+</body>
+</html>
